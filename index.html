@@ -110,3 +110,165 @@ $("start").onclick = () => {
 </script>
 </body>
 </html>
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis</title>
+<style>
+body{margin:0;padding:24px;background:#06101f;color:#e8f4ff;font-family:sans-serif;text-align:center}
+button,#act{display:inline-block;font-size:18px;padding:14px 24px;margin:6px;border:0;border-radius:30px;background:#1ec8ff;color:#001018;text-decoration:none}
+#act{background:#3ddc84}
+input,textarea{box-sizing:border-box;width:100%;padding:12px;font-size:16px;border-radius:8px;border:0}
+#log{text-align:left;line-height:1.6}
+</style>
+</head>
+<body>
+<h1>🤖 जार्विस</h1>
+<div id="keybox"><input id="key" type="password" placeholder="API key"><button id="save">Key सेव करो</button></div>
+<button id="start">🎤 शुरू करो</button>
+<p id="status">बंद है</p>
+<a id="act" target="_blank" hidden></a>
+<details><summary>📒 नंबर जोड़ो</summary>
+<textarea id="book" rows="5" placeholder="हर लाइन में: नाम=नंबर"></textarea></details>
+<div id="log"></div>
+<script>
+const $ = id => document.getElementById(id);
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const MODELS = ["gemini-flash-latest", "gemini-3.5-flash-lite"];
+let key = "", on = false, busy = false, awake = 0, history = [], rec;
+const load = k => { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } };
+const store = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+key = load("gkey");
+if (key) $("keybox").hidden = true;
+$("book").value = load("book");
+$("book").oninput = () => store("book", $("book").value);
+$("save").onclick = () => {
+  key = $("key").value.trim();
+  if (!key) return;
+  store("gkey", key);
+  $("keybox").hidden = true;
+};
+const clean = s => s.normalize("NFD").replace(/\u093c/g, "").toLowerCase();
+function show(who, text) {
+  const p = document.createElement("p");
+  p.textContent = who + ": " + text;
+  $("log").prepend(p);
+}
+function status(t) { $("status").textContent = t; }
+function listen() {
+  if (!on || busy) return;
+  try { rec.start(); status("सुन रहा हूँ... 'जार्विस' बोलो"); } catch (e) {}
+}
+function speak(text) {
+  show("जार्विस", text);
+  const u = new SpeechSynthesisUtterance(text.replace(/[*#_`]/g, ""));
+  u.lang = "hi-IN";
+  u.onend = u.onerror = () => { busy = false; awake = Date.now() + 8000; listen(); };
+  speechSynthesis.speak(u);
+}
+function open_(url, label) {
+  const a = $("act");
+  a.href = url;
+  a.textContent = "👉 " + label;
+  a.hidden = false;
+  window.open(url, "_blank");
+  return label + " के लिए तैयार है। न खुले तो हरा बटन दबाइए।";
+}
+const strip = (q, words) => q.split(/\s+/).filter(w => !words.includes(w)).join(" ");
+function findNumber(q) {
+  for (const line of $("book").value.split("\n")) {
+    const [name, num] = line.split("=");
+    if (num && name.trim() && q.includes(clean(name.trim()))) return num.replace(/[^\d+]/g, "");
+  }
+  const d = q.replace(/[०-९]/g, c => "०१२३४५६७८९".indexOf(c)).replace(/[\s-]/g, "").match(/\+?\d{3,13}/);
+  return d ? d[0] : "";
+}
+function command(text) {
+  const q = clean(text);
+  const has = r => new RegExp(clean(r)).test(q);
+  const fill = ["पर", "पे", "में", "को", "का", "की", "करो", "कर", "दो", "खोलो", "खोल", "दिखाओ", "चलाओ", "सर्च", "बताओ"].map(clean);
+  if (has("व्हाट्स|वाट्स|whatsapp")) {
+    const msg = (q.split(/ कि | की /)[1] || "").trim();
+    let n = findNumber(q.split(/ कि | की /)[0]);
+    if (n.length === 10) n = "91" + n;
+    return open_("https://wa.me/" + n.replace("+", "") + "?text=" + encodeURIComponent(msg), "WhatsApp खोलो");
+  }
+  if (has("यूट्यूब|youtube")) {
+    const s = strip(q, fill.concat(["यूट्यूब", "youtube"].map(clean)));
+    return open_("https://www.youtube.com/results?search_query=" + encodeURIComponent(s), "YouTube खोलो");
+  }
+  if (has("गूगल|google")) {
+    const s = strip(q, fill.concat(["गूगल", "google"].map(clean)));
+    return open_("https://www.google.com/search?q=" + encodeURIComponent(s), "Google खोलो");
+  }
+  if (has("रास्ता|मैप|नक्शा")) {
+    const s = strip(q, fill.concat(["रास्ता", "मैप", "नक्शा", "तक"].map(clean)));
+    return open_("https://www.google.com/maps/search/" + encodeURIComponent(s), "Map खोलो");
+  }
+  if (has("कॉल|call|फोन.*(करो|लगा|मिला)")) {
+    const n = findNumber(q);
+    return n ? open_("tel:" + n, "कॉल करो") : "नंबर नहीं मिला। नीचे नंबर जोड़ो में नाम और नंबर लिखिए।";
+  }
+  if (has("कितने बजे|टाइम क्या|समय क्या|टाइम बता|समय बता"))
+    return "अभी " + new Date().toLocaleTimeString("hi-IN", { hour: "numeric", minute: "2-digit" }) + " हुए हैं।";
+  if (has("तारीख|कौन सा दिन"))
+    return "आज " + new Date().toLocaleDateString("hi-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) + " है।";
+  return "";
+}
+async function ask(q) {
+  history.push({ role: "user", parts: [{ text: q }] });
+  history = history.slice(-9);
+  let error = "";
+  for (const model of MODELS) {
+    try {
+      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+        body: JSON.stringify({
+          system_instruction: { parts: [{ text: "तुम जार्विस हो। सरल हिंदी में 2-3 वाक्यों में जवाब दो। तुम्हारे पास लाइव मौसम या ख़बरें नहीं हैं, अंदाज़ा मत लगाओ।" }] },
+          contents: history
+        })
+      });
+      const d = await r.json();
+      if (!r.ok) { error = d.error.message; continue; }
+      const a = d.candidates[0].content.parts.map(p => p.text || "").join("");
+      history.push({ role: "model", parts: [{ text: a }] });
+      return a;
+    } catch (e) { error = e.message; }
+  }
+  history.pop();
+  show("Error", error);
+  return "माफ़ कीजिए, कुछ गड़बड़ हो गई।";
+}
+$("start").onclick = () => {
+  if (!SR) return status("Chrome में खोलो।");
+  if (!key) return status("पहले API key सेव करो।");
+  if (on) { on = false; rec.abort(); speechSynthesis.cancel(); busy = false; $("start").textContent = "🎤 शुरू करो"; return status("बंद है"); }
+  on = true;
+  $("start").textContent = "⏹ बंद करो";
+  rec = new SR();
+  rec.lang = "hi-IN";
+  rec.onresult = async e => {
+    const said = e.results[0][0].transcript;
+    const wake = /जार्विस|जारविस|jarvis/i;
+    if (!wake.test(said) && Date.now() > awake) return;
+    const q = said.replace(wake, "").trim();
+    busy = true;
+    $("act").hidden = true;
+    show("आप", said);
+    if (!q) return speak("जी, बोलिए।");
+    status("सोच रहा हूँ...");
+    const answer = command(q) || await ask(q);
+    if (on) speak(answer);
+  };
+  rec.onerror = e => {
+    if (e.error === "not-allowed") { on = false; $("start").textContent = "🎤 शुरू करो"; status("माइक की अनुमति दो।"); }
+  };
+  rec.onend = () => setTimeout(listen, 300);
+  listen();
+};
+</script>
+</body>
+</html>
